@@ -1,0 +1,107 @@
+# voosible — Product Requirements
+
+> **Visualization Crucible.** A tool for evolving a visual idea from a vague text description into a refined image through structured rounds of generation and selection.
+
+Status: **Draft / MVP scoping**
+Last updated: 2026-04-25
+
+---
+
+## 1. Problem
+
+Existing image generation tools collapse into a "groove" once you start iterating in a single thread — outputs converge on a narrow visual neighborhood and lose diversity. Starting a new thread is the only escape, but then you lose the context of what you liked. There is no good tool for **prompt → 16 diverse options → pick favorites → evolve → repeat**, where each generation step gets a fresh, untainted context.
+
+Reference: Emmett Shear, [@eshear, Mar 19 2026](https://twitter.com/eshear/status/...): *"What's the best framework for visual prompt evolution? I want to give a general direction... and have something generate 16 options, I pick 1-5 favorites w optional commentary, it reflects and evolves and tries again, rinse and repeat. The main image generation tools completely collapse for this use case, they immediately fall into a groove and can't get out."*
+
+## 2. Target user
+
+A designer, founder, or hobbyist iterating on a visual concept (logo, illustration, character design, mood board) who:
+
+- Knows roughly what they want but not exactly
+- Wants to explore the space of possibilities, not lock in a direction immediately
+- Has their own OpenAI / Google API keys (or will get them)
+- Is comfortable in a browser, not a desktop app
+
+## 3. Core flow
+
+1. User opens voosible, enters their **OpenAI** and/or **Google Gemini** API keys (stored in localStorage)
+2. User types a general prompt: *"new logo for project X, see brief"*
+3. User picks how many images per round (4, 8, or 16) and which models are active (OpenAI, Gemini, or both)
+4. App fires N parallel image-gen calls — each in a fresh, isolated context — and streams results into a grid grouped by model
+5. User picks **1–4 favorites** and optionally adds text commentary
+6. App generates the next round using the selected images as direct references plus the original prompt and an "evolve" directive
+7. Loop steps 4–6 until the user is satisfied
+8. User downloads their final image
+
+## 4. Functional requirements
+
+### FR-1: API key management
+- BYOK only. Keys are stored in browser `localStorage`.
+- Keys are never sent to any server other than OpenAI / Google.
+- UI for entering and clearing keys.
+- App detects which models are usable based on which keys are present.
+
+### FR-2: Round 1 — fresh generation
+- User-supplied prompt is sent N times to each enabled model (no LLM-mediated rewriting in MVP).
+- Image-count options: **4, 8, 16**. When two models are enabled, count is split evenly between them.
+- Calls are fired in parallel; results stream into the grid as they complete.
+- Each completed call shows its incremental cost; running total is displayed.
+
+### FR-3: Round 2+ — evolution
+- User selects 1–4 images and may add text commentary.
+- Each new generation call receives: original prompt + selected images as references + evolve directive (and commentary if provided).
+- Each call is independent (fresh context), but all share the same reference set for that round.
+
+### FR-4: Model toggle
+- Per-round toggle: use OpenAI only, Gemini only, or both.
+- Toggle can be flipped between rounds.
+
+### FR-5: Grid display
+- Two stacked sections grouped by model (OpenAI section, Gemini section).
+- Each image labeled with model and round.
+- Click to select / deselect (visual indicator); cap at 4 selected.
+- Click-and-hold or expand-button to view full size.
+
+### FR-6: History
+- All rounds (prompts, generated images, selections, commentary) stored in IndexedDB.
+- Linear history only — no branching, no undo, no jumping back to an earlier round in MVP.
+- User can scroll back through earlier rounds in the same session.
+- History persists across reloads of the same browser/profile.
+
+### FR-7: Cost visibility
+- Per-call cost is computed and displayed as results stream in.
+- Running total per session is displayed prominently.
+
+### FR-8: Export
+- User can download any individual image (right-click / explicit download button).
+- No "export the journey" feature in MVP.
+
+## 5. Non-goals (MVP scope cuts)
+
+These are explicitly **out of scope** for the first version:
+
+- ❌ Branching off a previous round / undo / re-pick favorites from round N
+- ❌ Aspect-ratio sliders, animation-style pickers, or any structured-input UI for parameters that fit in the prompt
+- ❌ LLM-mediated prompt expansion / diversification ("write 16 varied sub-prompts" before generation)
+- ❌ Cross-device sync (Supabase / cloud storage for history)
+- ❌ Sharing / collaboration / public galleries
+- ❌ Model routing intelligence (e.g., "use OpenAI for logos, Gemini for photos")
+- ❌ Auth, accounts, payments
+
+## 6. Success criteria for MVP
+
+- User can complete the full loop (prompt → 16 results → pick → evolve) end-to-end with their own API keys
+- Round-to-round latency is dominated by image gen time, not app overhead
+- A user iterating across 5+ rounds reports meaningfully different ending state than starting state (i.e., the "groove" is broken by selection-driven evolution)
+- Costs are clearly visible so users don't get surprised
+
+## 7. Future considerations (post-MVP)
+
+- Visual aspect-ratio slider with live frame preview
+- Animation/style picker with example images
+- LLM-mediated prompt diversification for round 1 (configurable)
+- Branching history with named branches
+- Supabase-backed cross-device sync
+- Per-image regeneration ("give me another like this one")
+- Round-level diff view ("what changed from round 3 to round 4?")
+- Public sharing of evolution journeys
