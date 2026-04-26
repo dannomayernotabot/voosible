@@ -3,7 +3,7 @@
 > **Visualization Crucible.** A tool for evolving a visual idea from a vague text description into a refined image through structured rounds of generation and selection.
 
 Status: **Draft / MVP scoping**
-Last updated: 2026-04-25
+Last updated: 2026-04-26
 
 ---
 
@@ -49,8 +49,9 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 
 ### FR-3: Round 2+ — evolution
 - User selects 1–4 images and may add text commentary.
-- Each new generation call receives: original prompt + selected images as references + evolve directive (and commentary if provided).
-- Each call is independent (fresh context), but all share the same reference set for that round.
+- Each new generation call receives the prompt template defined in **DD-015**: the original prompt + the full history of prior-round commentary + the K selected reference images from the most recent prior round + a single-line evolve directive.
+- Same prompt verbatim across all parallel calls in a round (no per-call variation; trust model variance per DD-005 / DD-006).
+- Each call is independent (fresh context), but all share the same prompt and reference set for that round.
 
 ### FR-4: Model toggle
 - Per-round toggle: use OpenAI only, Gemini only, or both.
@@ -68,11 +69,7 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 - User can scroll back through earlier rounds in the same session.
 - History persists across reloads of the same browser/profile.
 
-### FR-7: Cost visibility
-- Per-call cost is computed and displayed as results stream in.
-- Running total per session is displayed prominently.
-
-### FR-8: Export
+### FR-7: Export
 - User can download any individual image (right-click / explicit download button).
 - No "export the journey" feature in MVP.
 
@@ -87,13 +84,14 @@ These are explicitly **out of scope** for the first version:
 - ❌ Sharing / collaboration / public galleries
 - ❌ Model routing intelligence (e.g., "use OpenAI for logos, Gemini for photos")
 - ❌ Auth, accounts, payments
+- ❌ Per-call or session cost computation / display (users monitor spend via their provider dashboards)
+- ❌ Free-tier with hosted OSS image gen (see DD-014)
 
 ## 6. Success criteria for MVP
 
 - User can complete the full loop (prompt → 16 results → pick → evolve) end-to-end with their own API keys
 - Round-to-round latency is dominated by image gen time, not app overhead
 - A user iterating across 5+ rounds reports meaningfully different ending state than starting state (i.e., the "groove" is broken by selection-driven evolution)
-- Costs are clearly visible so users don't get surprised
 
 ## 7. Future considerations (post-MVP)
 

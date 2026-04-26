@@ -2,7 +2,7 @@
 
 > ADR-style log of key technical and product decisions. Each decision has a date, context, decision, rationale, and consequences. Decisions are immutable once written — supersede them with a new entry rather than editing in place.
 
-Last updated: 2026-04-25
+Last updated: 2026-04-26
 
 ---
 
@@ -31,6 +31,8 @@ Last updated: 2026-04-25
 **Why.** The Dicklesworthstone agent-farm best-practices guide for Next.js 15 is the reference document for this project (see `docs/best-practices/NEXTJS15_BEST_PRACTICES.md`). Bias toward following published guidance over a more minimal stack we'd have to define ourselves. shadcn/ui gives us clean, accessible primitives without committing to a heavy component library.
 
 **Consequences.** Slightly more framework than strictly necessary for a BYOK SPA. We will likely use `'use client'` throughout and may add `output: 'export'` if we ever want fully static deploys. Server actions / API routes are available if we need them later (e.g., for sharing).
+
+**Update 2026-04-26.** Initial scaffold uses **Next.js 16.2.4** (latest stable at scaffold time). The framework + App Router decision stands; only the version number is updated. `AGENTS.md` warns that Next 16 has breaking changes vs. training data and instructs the agent to read `node_modules/next/dist/docs/` before writing code.
 
 ---
 
@@ -78,6 +80,8 @@ Last updated: 2026-04-25
 **Why.** Once the user has picked favorites, increased visual continuity (the "groove") is a feature, not a bug — the user is steering the convergence. We trust the natural variance of the image gen models to provide enough round-to-round diversity. Option (a) is more complex and introduces an LLM dependency we don't otherwise need. We can layer (c) in later if (b) proves too convergent.
 
 **Consequences.** Round 2+ output diversity depends on the underlying model's variance with image references. If we observe overly tight convergence, escalate to hybrid (option c). The evolve directive needs prompt-engineering: keep it minimal in MVP, iterate based on observed behavior.
+
+**Update 2026-04-26.** Concrete prompt structure is now defined in **DD-015**. DD-005's structural decision (image refs + original prompt, no LLM rewriting) stands.
 
 ---
 
@@ -190,3 +194,63 @@ Last updated: 2026-04-25
 **Why.** External, opinionated guidance beats reinventing conventions for a small project.
 
 **Consequences.** If a guide recommends something we explicitly want to deviate from, log it as a new design decision here with the rationale.
+
+---
+
+## DD-014: Free tier with hosted OSS image gen — considered and rejected
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** Considered adding a free-to-use tier so users could try the full evolution loop without bringing API keys. Most viable model: **Qwen-Image-Edit** (Apache 2.0 weights, ~20B params, supports multi-image references — a hard requirement for round 2+ per DD-005). Hosting paths considered: serverless inference (Replicate / fal — pay per second, scales to zero) and self-hosted dedicated GPU (RunPod / Lambda — flat ~$1,080/month for an A100). Free tier would have introduced a backend, superseding DD-001.
+
+**Decision.** Rejected. Stay BYOK-only.
+
+**Why.** Open weights eliminate licensing fees but not GPU compute cost. Serverless runs ~$0.02/image for a Qwen-sized model; a free tier capped at 4 images × 4 rounds = 16 images per session ≈ $0.32/session worst case. Even with Cloudflare Turnstile + per-IP rate limits, at MVP traffic we'd be subsidizing scrapers more than serving real users. Self-hosting only beats serverless above ~50k images/month, which an MVP will not approach. The free tier was a marketing/UX feature, not a product feature; the cost was not justified.
+
+**Consequences.** No "try in 30 seconds without a key" onboarding path. Users must bring OpenAI and/or Google API keys before generating anything. We accept the friction. Revisit if (a) traffic justifies self-hosting, (b) a sponsor or grant covers serverless inference cost, or (c) provider economics change materially (e.g., a cheap-enough hosted Qwen-Image-Edit endpoint emerges).
+
+---
+
+## DD-015: Evolve directive prompt structure
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** DD-005 deferred the actual wording of the round 2+ evolve directive ("needs prompt-engineering, keep minimal, iterate based on observation"). v0 now defined. The structural question was what the model sees at round N: just the latest selections + commentary, or the full journey?
+
+**Decision.** Each round-2+ generation call sends:
+1. The original prompt verbatim.
+2. The full history of user commentary from prior rounds in chronological order with round labels (raw text, not wrapped).
+3. The K selected reference images from the most recent prior round (the only round whose images we still hold).
+4. A single-line evolve instruction.
+
+Same prompt verbatim across all parallel calls in a round; no per-call variation (we trust natural model variance per DD-005 / DD-006).
+
+Two templates by round depth:
+
+**Round 2:**
+```
+{original_prompt}
+
+After round 1, the user selected the {K} attached images.
+Their feedback: "{c1}"   (or: "(no feedback)")
+
+Evolve from these references.
+```
+
+**Round N (N ≥ 3):**
+```
+{original_prompt}
+
+User feedback by round:
+- After round 1: "{c1 or '(no feedback)'}"
+- After round 2: "{c2 or '(no feedback)'}"
+- ...
+- After round {N-1}: "{c_{N-1} or '(no feedback)'}"
+
+The {K} attached images are the user's selections from round {N-1}.
+Evolve from them.
+```
+
+**Why.** Sending the original prompt every round anchors the model to the user's stated intent; commentary functions as steering signal that can override or refine that intent. Raw commentary (not wrapped in `user feedback: <commentary>`) keeps the prompt honest to what the user actually said. We lose visual context from rounds before the most recent — the textual trail of commentary substitutes for the lost images. Trusting natural model variance instead of nudging for diversity is consistent with DD-005 and DD-006.
+
+**Consequences.** Prompt length grows linearly with rounds. By round 8–10 with verbose commentary we may bump OpenAI's gpt-image prompt cap (~4000 chars) or Gemini's. **Accepted for v0.** If observed in practice, mitigations are (a) summarize older rounds and keep last 2–3 verbatim, or (b) hard-cap history at last N rounds. We do not pre-build either; observation drives the choice.
