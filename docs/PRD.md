@@ -44,6 +44,7 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 ### FR-2: Round 1 — fresh generation
 - User-supplied prompt is sent N times to each enabled model (no LLM-mediated rewriting in MVP).
 - Image-count options: **4, 8, 16**. When two models are enabled, count is split evenly between them.
+- Aspect ratio (per **FR-11** / **DD-023**) drives the API `size` parameter on each call; a redundant aspect hint is also appended to the prompt text.
 - Calls are fired in parallel (subject to per-provider concurrency throttle, **DD-016**); results stream into the grid as they complete.
 - Failure handling per **FR-10** / **DD-019**.
 
@@ -51,12 +52,14 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 - User selects 1–4 images and may add text commentary.
 - Each new generation call receives the prompt template defined in **DD-015**: the original prompt + the full history of prior-round commentary + the K selected reference images from the most recent prior round + a single-line evolve directive.
 - Same prompt verbatim across all parallel calls in a round (no per-call variation; trust model variance per DD-005 / DD-006).
+- Aspect ratio (per **FR-11** / **DD-023**) carries forward by default but can be changed per round.
 - Each call is independent (fresh context), but all share the same prompt and reference set for that round.
 - Failure handling per **FR-10** / **DD-019**.
 
 ### FR-4: Model toggle
 - Per-round toggle: use OpenAI only, Gemini only, or both.
 - Toggle can be flipped between rounds.
+- Toggling Gemini changes the form of the aspect-ratio picker per **FR-11** / **DD-023** (discrete-vs-freeform).
 
 ### FR-5: Grid display
 - Two stacked sections grouped by model (OpenAI section, Gemini section).
@@ -83,11 +86,13 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 - Multi-provider recommendation: encourages users to add both keys for output diversity.
 - Light cost expectation note (~$0.04–0.08/image; 16-image round ≈ $0.64–1.28 across both).
 - **Default image count selector** (4 / 8 / 16) at the end of the wizard, with the tier-bound IPM cap shown alongside.
+- **Default aspect ratio selector** alongside image count; default 1:1; picker form follows FR-11 / DD-023 based on which providers were entered.
 - No "skip for now" escape hatch.
 
 ### FR-9: Settings page (see DD-018)
 - Accessible post-wizard. Mirrors wizard controls plus advanced.
 - Default per-round image count (4 / 8 / 16) — sets starting per-round selection; per-round picker still wins per round.
+- Default aspect ratio (per **FR-11** / **DD-023**) — sets starting per-round selection; per-round picker still wins per round.
 - Per-provider concurrency caps (numeric, hard-capped at detected/declared tier max per **DD-016**; blocked beyond with explainer + upgrade link).
 - Live tier info per provider: detected/declared tier, current IPM cap, link to upgrade docs.
 - Key management: re-paste, clear, re-test per provider (re-test = same mechanic as wizard paste — small OpenAI test gen, free Gemini list-models).
@@ -103,12 +108,20 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 - Round selection is enabled once all slots reach terminal state (success or failed-after-3-retries).
 - User selects 1–4 favorites from **successful** slots; failed slots are excluded from selection. User can advance without regenerating failed slots.
 
+### FR-11: Aspect ratio control (see DD-023)
+- Per-round control, colocated with the model toggle (FR-4) in the prompt area.
+- **Gemini enabled (alone or alongside OpenAI)**: discrete picker showing the 10 Gemini-supported ratios (1:1, 3:2, 2:3, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9) as visual rectangle buttons.
+- **OpenAI only (Gemini toggled off)**: freeform `width × height` input. Discrete buttons available under a "Quick presets" toggle.
+- Re-enabling Gemini after a freeform ratio: auto-snap to nearest supported ratio with inline note.
+- Default in wizard / settings: **1:1 (square)**.
+- The chosen ratio drives the API `size` parameter, a redundant aspect hint appended to prompt text, and the image card aspect in the grid (all 16 cards in a round share the chosen aspect — fixed N×M grid, no masonry).
+
 ## 5. Non-goals (MVP scope cuts)
 
 These are explicitly **out of scope** for the first version:
 
 - ❌ Branching off a previous round / undo / re-pick favorites from round N
-- ❌ Aspect-ratio sliders, animation-style pickers, or any structured-input UI for parameters that fit in the prompt
+- ❌ Animation-style pickers and other structured-input UI for parameters that fit in the prompt (aspect ratio *is* now a UI control per FR-11 / DD-023; everything else stays in the prompt)
 - ❌ LLM-mediated prompt expansion / diversification ("write 16 varied sub-prompts" before generation)
 - ❌ Cross-device sync (Supabase / cloud storage for history)
 - ❌ Sharing / collaboration / public galleries

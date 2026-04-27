@@ -167,6 +167,8 @@ Last updated: 2026-04-26
 
 **Consequences.** Less discoverability for novice users. Acceptable trade for MVP focus. Add post-MVP if it becomes a pain point.
 
+**Update 2026-04-26.** **Aspect ratio** is no longer "in the prompt only" — see **DD-023**. The rest of DD-011 stands (no structured UI for animation style or other parameters in MVP).
+
 ---
 
 ## DD-012: Grid layout — two stacked sections grouped by model
@@ -398,3 +400,33 @@ Per-round:
 **Why.** Tier-on-paste lets the wizard's image-count step be tier-aware — users see what's actually available. Free list-models doesn't expose tier, so there's no zero-cost path that gets us tier info; we accept the small test-gen cost for the UX win. Gemini self-declare is a known caveat; we ship with it and revisit only if Gemini changes their API to expose tier in headers.
 
 **Consequences.** Pasting a new OpenAI key costs ~$0.04 every time. Disclosed up front. Down-detection works: if a user thinks they're Tier 2 and headers say Tier 1, the cap auto-adjusts down with explanation. Re-testing in settings has the same cost. We swallow the test image (do not surface it) — a tiny user-visible side effect we accept rather than complicate the wizard with a "use this image as a preview" option.
+
+---
+
+## DD-023: Aspect ratio control with provider-aware constraints
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** DD-011 originally cut all parameter UI on the assumption users would put aspect language in the prompt. Reality check: both image gen APIs use a `size` parameter, not prompt text, to control aspect — and the providers expose meaningfully different ranges:
+
+- **OpenAI gpt-image-2**: arbitrary sizes, sweet-spot up to ~2560×1440. Any width × height works.
+- **Gemini 3 Pro Image**: discrete list — `1:1, 3:2, 2:3, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9`.
+
+Forcing both into a common subset wastes OpenAI's flexibility; offering arbitrary input regardless of provider creates a silent mismatch on Gemini. Better to mirror provider reality directly.
+
+**Decision.** Aspect ratio becomes a per-round UI control next to the model toggle (FR-4); the picker shape is **dynamic based on which providers are enabled**:
+
+- **Gemini enabled (alone or alongside OpenAI)**: discrete picker showing the 10 Gemini-supported ratios as visual rectangle buttons.
+- **OpenAI only (Gemini toggled off)**: freeform `width × height` (or `W:H`) input. Discrete buttons collapse under a "Quick presets" toggle for one-click access to common ratios.
+- **Re-enabling Gemini after a freeform ratio**: auto-snap to nearest supported ratio with an inline note: *"Snapped to 21:9 (Gemini doesn't support 5:2 exactly)."* Non-blocking; user can override by toggling Gemini off again.
+
+**Mechanism.** The chosen ratio drives:
+1. The API `size` parameter (the actual lever) — e.g., 1024×1024 for 1:1, 1280×512 for 5:2, etc.
+2. A redundant aspect hint appended to the prompt text — belt-and-suspenders against future model behavior changes.
+3. The image card aspect in the grid — cards shaped to match the chosen ratio. Since aspect is per-round, all 16 cards share the shape (no masonry needed; clean N×M grid).
+
+Default in wizard / settings: **1:1 (square)** — works on both providers, neutral starting point.
+
+**Why.** "Mirror underlying functionality as much as possible" (user direction). Constraining the UI to provider capabilities prevents silent mismatches and gives power users full flexibility when they're using the unconstrained model. Per-round colocation with the model toggle reflects that they interact.
+
+**Consequences.** UI must dynamically reshape based on the model toggle — small but real complexity. Snap-on-re-enable behavior needs clear UX to avoid surprising users. The cards-share-aspect simplification means we don't need masonry; a fixed grid suffices. DD-011 partially superseded (aspect specifically is now a UI control); rest of DD-011 stands.
