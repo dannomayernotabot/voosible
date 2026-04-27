@@ -44,14 +44,15 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 ### FR-2: Round 1 — fresh generation
 - User-supplied prompt is sent N times to each enabled model (no LLM-mediated rewriting in MVP).
 - Image-count options: **4, 8, 16**. When two models are enabled, count is split evenly between them.
-- Calls are fired in parallel; results stream into the grid as they complete.
-- Each completed call shows its incremental cost; running total is displayed.
+- Calls are fired in parallel (subject to per-provider concurrency throttle, **DD-016**); results stream into the grid as they complete.
+- Failure handling per **FR-10** / **DD-019**.
 
 ### FR-3: Round 2+ — evolution
 - User selects 1–4 images and may add text commentary.
 - Each new generation call receives the prompt template defined in **DD-015**: the original prompt + the full history of prior-round commentary + the K selected reference images from the most recent prior round + a single-line evolve directive.
 - Same prompt verbatim across all parallel calls in a round (no per-call variation; trust model variance per DD-005 / DD-006).
 - Each call is independent (fresh context), but all share the same prompt and reference set for that round.
+- Failure handling per **FR-10** / **DD-019**.
 
 ### FR-4: Model toggle
 - Per-round toggle: use OpenAI only, Gemini only, or both.
@@ -89,6 +90,14 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 - Key management: re-paste, clear, re-test per provider.
 - Provider doc links: keys page, pricing, rate limits.
 - Clearing all keys returns the app to wizard state.
+
+### FR-10: Failure handling for parallel calls (see DD-019)
+- Per-call retry up to 3x on retryable errors (429, 5xx, network / timeout). Non-retryable errors (400, 401 / 403, 422 content policy) fail immediately to terminal state.
+- Backoff: honor `Retry-After` header on 429s; otherwise exponential with jitter (~1s, 2s, 4s).
+- Retries respect the per-provider concurrency throttle (DD-016) — re-queued into the local queue, not bypassed.
+- Terminal failures show error tiles with per-error-type messages (rate limit, auth failure, content blocked, server error, network) and a "Regenerate" button.
+- Round selection is enabled once all slots reach terminal state (success or failed-after-3-retries).
+- User selects 1–4 favorites from **successful** slots; failed slots are excluded from selection. User can advance without regenerating failed slots.
 
 ## 5. Non-goals (MVP scope cuts)
 

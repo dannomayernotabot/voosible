@@ -319,3 +319,33 @@ On 3 consecutive 429s for a provider, surface a banner: *"Hit your &lt;model&gt;
 **Why.** Mirrors the wizard's controls with full ongoing access plus the advanced concurrency controls. Single location for ongoing config keeps the main UI uncluttered.
 
 **Consequences.** Settings is "live" — concurrency changes take effect on the next call queued, not in-flight. Clearing all keys returns the app to wizard state on next reload (or immediately if we choose to short-circuit). The wizard and settings page share a single underlying form component to avoid drift.
+
+---
+
+## DD-019: Failure handling for parallel calls
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** Some fraction of the 16 parallel image gen calls per round will fail — rate limits, content policy violations, server errors, network blips. Need a coherent strategy for retry, terminal failure, error messaging, and round-completion semantics.
+
+**Decision.** Per-call:
+
+1. **Retry up to 3x on retryable errors.** Retryable: 429 (rate limit), 5xx (server error), network / timeout errors. Non-retryable: 400 (bad request), 401 / 403 (auth), 422 (content policy violation) — these fail immediately to terminal state without retry.
+2. **Backoff strategy.** Honor `Retry-After` header on 429 responses when present. Otherwise exponential backoff with jitter, ~1s / 2s / 4s.
+3. **Retries respect the concurrency throttle (DD-016).** Re-queue into the per-provider local queue rather than firing immediately; we never bypass the throttle on retry.
+4. **Per-error terminal messaging** on the failed-tile UI:
+   - 429: *"Rate limit hit. Reduce concurrency in settings or upgrade your tier."*
+   - 401 / 403: *"Authentication failed. Re-check your API key."*
+   - 422 / content policy: *"Content blocked by safety filter. Try modifying the prompt."*
+   - 5xx: *"Provider had a server error. Try regenerating."*
+   - Network / timeout: *"Network error. Check your connection and try again."*
+5. **User-driven slot regeneration.** Each terminal-failed tile shows a "Regenerate" button that re-queues the call with a fresh 3x retry budget.
+
+Per-round:
+
+6. **Round-settled condition.** Selection UI activates only once **all 16 slots are in terminal state** — success *or* failed-after-3-retries. The user always sees the full slate before deciding.
+7. **Advancing rounds.** User selects 1–4 favorites from **successful** slots; failed slots are excluded from the selection set. User may advance without regenerating failed slots; they don't block forward progress.
+
+**Why.** Retry-3x absorbs transient bursts without infinite loops. Honoring `Retry-After` and respecting the throttle prevents retry storms from compounding rate-limit pressure. Per-error-type messages turn mystery failures into actionable steps. Settling-then-selecting ensures the user makes selection decisions against the full slate, but excluding failed slots from selection rather than forcing regeneration prevents stuck states (e.g., persistent content-policy failures on a particular prompt + reference combo).
+
+**Consequences.** Round latency at low tiers is dominated by throttle waits + occasional retry waits, not by raw gen time. The selection grid must visually distinguish three states per slot: loading, success, and terminal-failed (with reason and regenerate affordance). "All 16 succeed" is a goal, not a guarantee — user-initiated regeneration is the recovery path. Persistent provider outages will surface as full-round failures; the user can choose to abandon the round or wait.
