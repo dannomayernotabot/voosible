@@ -300,6 +300,8 @@ On 3 consecutive 429s for a provider, surface a banner: *"Hit your &lt;model&gt;
 
 **Consequences.** Higher friction for first-time users vs. a "demo first, sign up later" flow. Acceptable trade-off: there is no demo to show without keys (DD-014 rejected the hosted free tier). Wizard re-appears if all keys are subsequently cleared from settings.
 
+**Update 2026-04-26.** Test-connection mechanics now defined in **DD-022**: OpenAI paste makes a small test image gen call (~$0.04, disclosed upfront) which both validates auth AND auto-detects tier from rate-limit headers; Gemini paste is a free list-models call for auth + a user-declared tier dropdown. Wizard concludes with a **default image count selector (4 / 8 / 16)** so users see their tier-bound IPM cap before choosing. Default cap before any tier info: 5 OpenAI / 5 Gemini per DD-016.
+
 ---
 
 ## DD-018: Settings page
@@ -349,3 +351,50 @@ Per-round:
 **Why.** Retry-3x absorbs transient bursts without infinite loops. Honoring `Retry-After` and respecting the throttle prevents retry storms from compounding rate-limit pressure. Per-error-type messages turn mystery failures into actionable steps. Settling-then-selecting ensures the user makes selection decisions against the full slate, but excluding failed slots from selection rather than forcing regeneration prevents stuck states (e.g., persistent content-policy failures on a particular prompt + reference combo).
 
 **Consequences.** Round latency at low tiers is dominated by throttle waits + occasional retry waits, not by raw gen time. The selection grid must visually distinguish three states per slot: loading, success, and terminal-failed (with reason and regenerate affordance). "All 16 succeed" is a goal, not a guarantee — user-initiated regeneration is the recovery path. Persistent provider outages will surface as full-round failures; the user can choose to abandon the round or wait.
+
+---
+
+## DD-020: Deploy target — Vercel via static export
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** Need a hosting target. DD-001 rejected a backend; DD-002 noted `output: 'export'` is available. Options considered: Vercel (Next-native, free tier, GitHub integration), Cloudflare Pages (free, fast CDN, `next-on-pages`), GitHub Pages (free, awkward for Next), self-host (S3 + CloudFront, more ops).
+
+**Decision.** Static export (`output: 'export'`) deployed to **Vercel** via GitHub integration.
+
+**Why.** BYOK SPA with no server-side runtime → static export is correct. Vercel's free tier handles MVP traffic comfortably; GitHub integration is one-click. Static output has no platform lock-in — the build artifact deploys anywhere if Vercel ever stops being the right answer.
+
+**Consequences.** No server actions / API routes available while on static export — acceptable per DD-001. Vercel free tier bandwidth (currently 100 GB/month) is generous for an MVP. Custom domain (`voosible.app`, `voosible.io`, etc.) is post-MVP.
+
+---
+
+## DD-021: History storage — no auto-GC, manual clear
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** DD-004 stored history in IndexedDB. With 16 images per round at ~1MB each, a long session uses ~10–20 MB; many sessions can push hundreds of MB. IndexedDB has a quota (Chrome ≈ 50% of free disk in practice); eventually quota errors will surface.
+
+**Decision.** No automatic GC in MVP. Settings page (FR-9) gets a **"Clear history"** button that wipes all rounds across all sessions; non-reversible. Quota constraint documented in settings.
+
+**Why.** Automatic GC requires policy choices (oldest sessions first? age cap? size cap?) and adds code we don't need until we observe quota issues. Manual clear is one button; covers the failure mode (user gets quota errors) without prescribing a policy. Auto-GC can be layered on later from real usage data.
+
+**Consequences.** Power users running hundreds of sessions may eventually hit quota errors. Storage layer must catch IndexedDB quota errors and surface a useful message: *"Storage full. Clear history in settings."* Cross-device sync remains out of scope per non-goals.
+
+---
+
+## DD-022: Key validation and tier detection mechanics
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** DD-017 promised "test-connection on paste" with "tier auto-detect" but didn't specify what call gets made. DD-016 made the concurrency cap tier-bound. The wizard sets default image count, which depends on the user's effective IPM cap — so tier needs to be known **before** the user picks image count, i.e., on paste, not on first real gen.
+
+**Decision.**
+
+- **OpenAI on paste**: make a small test image gen call (smallest size, single image, ~$0.04). The response (a) validates auth, (b) exposes rate-limit headers from which we parse the tier and set the concurrency cap. The wizard surfaces detected tier and current IPM cap immediately. Test-image content is discarded — not shown to the user, not stored in history.
+- **Gemini on paste**: free list-models call validates auth. Tier is **not** auto-detected (Gemini does not expose tier reliably in headers). User self-declares tier in the wizard via a dropdown (Free / Tier 1 / Tier 2 / Tier 3); concurrency cap enforced against the declared tier.
+- **Cost-on-paste disclosure**: wizard tells the user *"We'll generate one small test image (~$0.04) on paste to detect your OpenAI tier."* before the paste field. No surprise cost.
+- **Re-test connection** (in settings, FR-9): same mechanic; small test gen on OpenAI re-detects tier; Gemini re-validates auth and lets the user re-declare tier.
+
+**Why.** Tier-on-paste lets the wizard's image-count step be tier-aware — users see what's actually available. Free list-models doesn't expose tier, so there's no zero-cost path that gets us tier info; we accept the small test-gen cost for the UX win. Gemini self-declare is a known caveat; we ship with it and revisit only if Gemini changes their API to expose tier in headers.
+
+**Consequences.** Pasting a new OpenAI key costs ~$0.04 every time. Disclosed up front. Down-detection works: if a user thinks they're Tier 2 and headers say Tier 1, the cap auto-adjusts down with explanation. Re-testing in settings has the same cost. We swallow the test image (do not surface it) — a tiny user-visible side effect we accept rather than complicate the wizard with a "use this image as a preview" option.

@@ -74,12 +74,15 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 - User can download any individual image (right-click / explicit download button).
 - No "export the journey" feature in MVP.
 
-### FR-8: First-run setup wizard (see DD-017)
+### FR-8: First-run setup wizard (see DD-017, DD-022)
 - Required. Blocks the main UI until at least one provider key is entered and validated.
-- Per-provider entry cards (OpenAI, Gemini) with "Get a key" link, paste field, test-connection on paste, and tier auto-detect (OpenAI via headers; Gemini via user-declared tier dropdown).
+- Per-provider entry cards (OpenAI, Gemini) with "Get a key" link, paste field, and **test-connection on paste**:
+  - **OpenAI paste**: small test image gen call (~$0.04, disclosed upfront before the paste field). Validates auth AND auto-detects tier from rate-limit headers; concurrency cap and IPM are surfaced immediately.
+  - **Gemini paste**: free list-models call validates auth; user self-declares tier via a dropdown (Free / Tier 1 / Tier 2 / Tier 3).
 - Loud warning on a detected/declared 0-IPM Gemini key (free tier post-Dec 2025): *"Free Gemini API tier doesn't include image generation. Add billing in AI Studio."*
 - Multi-provider recommendation: encourages users to add both keys for output diversity.
 - Light cost expectation note (~$0.04–0.08/image; 16-image round ≈ $0.64–1.28 across both).
+- **Default image count selector** (4 / 8 / 16) at the end of the wizard, with the tier-bound IPM cap shown alongside.
 - No "skip for now" escape hatch.
 
 ### FR-9: Settings page (see DD-018)
@@ -87,8 +90,9 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 - Default per-round image count (4 / 8 / 16) — sets starting per-round selection; per-round picker still wins per round.
 - Per-provider concurrency caps (numeric, hard-capped at detected/declared tier max per **DD-016**; blocked beyond with explainer + upgrade link).
 - Live tier info per provider: detected/declared tier, current IPM cap, link to upgrade docs.
-- Key management: re-paste, clear, re-test per provider.
+- Key management: re-paste, clear, re-test per provider (re-test = same mechanic as wizard paste — small OpenAI test gen, free Gemini list-models).
 - Provider doc links: keys page, pricing, rate limits.
+- **Clear history** button: wipes all rounds across all sessions; non-reversible. (DD-021)
 - Clearing all keys returns the app to wizard state.
 
 ### FR-10: Failure handling for parallel calls (see DD-019)
@@ -112,6 +116,7 @@ These are explicitly **out of scope** for the first version:
 - ❌ Auth, accounts, payments
 - ❌ Per-call or session cost computation / display (users monitor spend via their provider dashboards)
 - ❌ Free-tier with hosted OSS image gen (see DD-014)
+- ❌ Automatic history pruning / GC (see DD-021 — manual "Clear history" only)
 
 ## 6. Success criteria for MVP
 
