@@ -38,8 +38,8 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 ### FR-1: API key management
 - BYOK only. Keys are stored in browser `localStorage`.
 - Keys are never sent to any server other than OpenAI / Google.
-- UI for entering and clearing keys.
 - App detects which models are usable based on which keys are present.
+- Key entry / clearing / re-test surfaces are defined in **FR-8** (first-run wizard) and **FR-9** (settings page).
 
 ### FR-2: Round 1 — fresh generation
 - User-supplied prompt is sent N times to each enabled model (no LLM-mediated rewriting in MVP).
@@ -72,6 +72,23 @@ A designer, founder, or hobbyist iterating on a visual concept (logo, illustrati
 ### FR-7: Export
 - User can download any individual image (right-click / explicit download button).
 - No "export the journey" feature in MVP.
+
+### FR-8: First-run setup wizard (see DD-017)
+- Required. Blocks the main UI until at least one provider key is entered and validated.
+- Per-provider entry cards (OpenAI, Gemini) with "Get a key" link, paste field, test-connection on paste, and tier auto-detect (OpenAI via headers; Gemini via user-declared tier dropdown).
+- Loud warning on a detected/declared 0-IPM Gemini key (free tier post-Dec 2025): *"Free Gemini API tier doesn't include image generation. Add billing in AI Studio."*
+- Multi-provider recommendation: encourages users to add both keys for output diversity.
+- Light cost expectation note (~$0.04–0.08/image; 16-image round ≈ $0.64–1.28 across both).
+- No "skip for now" escape hatch.
+
+### FR-9: Settings page (see DD-018)
+- Accessible post-wizard. Mirrors wizard controls plus advanced.
+- Default per-round image count (4 / 8 / 16) — sets starting per-round selection; per-round picker still wins per round.
+- Per-provider concurrency caps (numeric, hard-capped at detected/declared tier max per **DD-016**; blocked beyond with explainer + upgrade link).
+- Live tier info per provider: detected/declared tier, current IPM cap, link to upgrade docs.
+- Key management: re-paste, clear, re-test per provider.
+- Provider doc links: keys page, pricing, rate limits.
+- Clearing all keys returns the app to wizard state.
 
 ## 5. Non-goals (MVP scope cuts)
 

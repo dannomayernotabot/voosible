@@ -254,3 +254,68 @@ Evolve from them.
 **Why.** Sending the original prompt every round anchors the model to the user's stated intent; commentary functions as steering signal that can override or refine that intent. Raw commentary (not wrapped in `user feedback: <commentary>`) keeps the prompt honest to what the user actually said. We lose visual context from rounds before the most recent — the textual trail of commentary substitutes for the lost images. Trusting natural model variance instead of nudging for diversity is consistent with DD-005 and DD-006.
 
 **Consequences.** Prompt length grows linearly with rounds. By round 8–10 with verbose commentary we may bump OpenAI's gpt-image prompt cap (~4000 chars) or Gemini's. **Accepted for v0.** If observed in practice, mitigations are (a) summarize older rounds and keep last 2–3 verbatim, or (b) hard-cap history at last N rounds. We do not pre-build either; observation drives the choice.
+
+---
+
+## DD-016: Per-provider concurrency throttle, tier-bound
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** 16 parallel image gen calls is not feasible at entry-tier on either provider:
+
+- **OpenAI gpt-image-1**: Tier 1 = 5 IPM, Tier 2 = 20 IPM, Tier 3 = 50 IPM, Tier 5 = 250 IPM.
+- **Gemini (Nano Banana / Gemini 3 Pro Image)**: free-tier API = **0 IPM** for accounts created after Dec 2025; paid Tier 1 ≈ 10 IPM.
+
+The retry-3x policy from the failure-handling decision absorbs bursts but is wrong for sustained rate-limit failures — it just delays the same 429.
+
+**Decision.** Client-side concurrency throttle per provider. Calls beyond the cap queue locally and fire as slots free. Defaults: **5 OpenAI / 5 Gemini** (Tier 1 safe). The cap is configurable in settings (FR-9) but **bound by the user's detected tier max** — attempting to set above the tier max is blocked with explainer text and an upgrade link. Tier is **auto-detected from the test-connection call where the provider exposes rate-limit info cleanly (OpenAI via response headers); for providers where it isn't reliably exposed (Gemini), the user self-declares tier in settings and we enforce the matching cap.**
+
+On 3 consecutive 429s for a provider, surface a banner: *"Hit your &lt;model&gt; rate limit. Upgrade your tier or lower the per-round image count."*
+
+**Why.** Aligns the app with actual provider constraints. Turns "your round failed mysteriously" into "you're capped at 5 images/min on Tier 1, here's how to upgrade." The auto-detect + hard-cap enforcement keeps users from setting themselves up to fail.
+
+**Consequences.** Round latency at low tiers is dominated by throttling, not by gen time — visible to users but tolerable. UI must show queued slots as "waiting…" tiles. Gemini auto-detection is best-effort; if it proves unreliable in practice we ship with self-declare only and document it. Settings changes take effect on the next call queued; in-flight calls are not affected.
+
+---
+
+## DD-017: First-run setup wizard, required for key entry
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** BYOK (DD-001) means the user must have at least one validated provider key before the app can do anything. FR-1 originally described "UI for entering and clearing keys" without specifying when or how it appears. Gemini's free-tier API returning 0 IPM for image gen (DD-016 context) is the #1 way a new user will silently bounce — needs to be surfaced where they will see it.
+
+**Decision.** First-run wizard, **required**, blocks the main UI until at least one provider key is entered and validated. Wizard contains:
+
+1. **Brief BYOK explainer** — keys live in browser localStorage, never sent to our servers, your costs are yours.
+2. **Per-provider card** for OpenAI and Gemini, each with:
+   - Short "Get a key" link to the provider's keys page (OpenAI: `platform.openai.com/api-keys`, Gemini: `aistudio.google.com/app/apikey`).
+   - Paste field + **test-connection on paste** (small no-op API call to validate).
+   - On success, **auto-detect tier** (OpenAI from response headers; Gemini via user-declared dropdown).
+   - On Gemini key with detected/declared 0 IPM (free tier post-Dec 2025), show a loud warning: *"Free Gemini API tier doesn't include image generation as of Dec 2025. Add billing in AI Studio to enable."*
+3. **Multi-provider recommendation**: *"OpenAI and Gemini are built differently and produce more diverse outputs together. We recommend keys for both."*
+4. **Light cost note**: *"Image gen runs roughly $0.04–0.08 per image. A 16-image round costs ~$0.64–1.28 across both providers."*
+5. **No "skip for now" escape hatch.** At least one validated key is required to advance.
+
+**Why.** Surfaces the BYOK + Gemini-free-tier reality at the exact moment users encounter it. Multi-provider blend is a meaningfully better product experience and worth recommending up front. Hard requirement of a key prevents the app from ever showing an empty/broken state.
+
+**Consequences.** Higher friction for first-time users vs. a "demo first, sign up later" flow. Acceptable trade-off: there is no demo to show without keys (DD-014 rejected the hosted free tier). Wizard re-appears if all keys are subsequently cleared from settings.
+
+---
+
+## DD-018: Settings page
+
+**Date:** 2026-04-26 · **Status:** Accepted
+
+**Context.** Users need a place to adjust defaults, manage keys, and re-tune concurrency without re-entering the wizard.
+
+**Decision.** Settings page, accessible after wizard is completed. Contains:
+
+1. **Default per-round image count** (4 / 8 / 16) — sets the *starting* selection in the per-round picker; per-round picker still wins for that round (DD-007 stands).
+2. **Per-provider concurrency caps** (numeric input, hard-capped at detected/declared tier max per DD-016, blocked beyond with explainer + upgrade link).
+3. **Live tier info per provider**: detected/declared tier, current IPM cap, what each tier allows, link to upgrade docs.
+4. **Key management**: re-paste, clear, re-test connection per provider.
+5. **Provider doc links**: API key creation, pricing, rate limits.
+
+**Why.** Mirrors the wizard's controls with full ongoing access plus the advanced concurrency controls. Single location for ongoing config keeps the main UI uncluttered.
+
+**Consequences.** Settings is "live" — concurrency changes take effect on the next call queued, not in-flight. Clearing all keys returns the app to wizard state on next reload (or immediately if we choose to short-circuit). The wizard and settings page share a single underlying form component to avoid drift.
